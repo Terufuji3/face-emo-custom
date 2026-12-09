@@ -33,7 +33,7 @@ namespace Suzuryg.FaceEmo.Detail
                 {
                     foreach (var package in _request.Result)
                     {
-                        if (package.name == "jp.suzuryg.face-emo")
+                        if (package.name == DetailConstants.PackageName)
                         {
                             FaceEmo = package.version;
                         }

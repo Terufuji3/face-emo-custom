@@ -9,7 +9,8 @@ namespace Suzuryg.FaceEmo.Detail
 {
     public class DetailConstants
     {
-        public static readonly string PackageName = "jp.suzuryg.face-emo";
+        // [custom] Package ID of this fork. The folder under Packages/ is named after this ID when installed via VCC.
+        public static readonly string PackageName = "jp.terufuji3.face-emo-custom";
         public static string DetailDirectory => $"Packages/{PackageName}/Editor/Detail";
         public static string ExternalDirectory => $"Packages/{PackageName}/Ext";
         public static string ViewDirectory => $"{DetailDirectory}/View";
