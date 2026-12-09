@@ -22,7 +22,7 @@ using System.Linq;
 namespace Suzuryg.FaceEmo.AppMain
 {
     [CustomEditor(typeof(FaceEmoLauncherComponent))]
-    public class FaceEmoLauncher : ScriptlessEditor
+    public partial class FaceEmoLauncher : ScriptlessEditor // [custom] partial: see FaceEmoLauncher.Custom.cs
     {
         GameObject _rootObject;
         InspectorView _inspectorView;
@@ -44,10 +44,12 @@ namespace Suzuryg.FaceEmo.AppMain
 
                 _rootObject = (target as FaceEmoLauncherComponent).gameObject;
                 var installer = new FaceEmoInstaller(_rootObject);
+                EnsureIndependentSettings(); // [custom]
 
                 // Inspector view
                 _inspectorView = installer.Container.Resolve<InspectorView>().AddTo(_disposables);
                 _inspectorView.OnLaunchButtonClicked.Synchronize().Subscribe(_ => Launch(target as FaceEmoLauncherComponent)).AddTo(_disposables);
+                _inspectorView.OnLaunchWithAvatarRequested.Synchronize().Subscribe(avatar => LaunchWithAvatar(target as FaceEmoLauncherComponent, avatar)).AddTo(_disposables); // [custom]
                 _inspectorView.OnLocaleChanged.Synchronize().Subscribe(ChangeLocale).AddTo(_disposables);
                 _inspectorView.OnMenuUpdated.Synchronize().Subscribe(x => UpdateMenu(x.menu, x.isModified)).AddTo(_disposables);
 
@@ -265,11 +267,9 @@ namespace Suzuryg.FaceEmo.AppMain
             {
                 if (!CanLaunch()) { return; }
 
-                if (TryLaunchFromExisting(avatarDescriptor)) { return; }
-
-                if (TryLaunchFromCheckpoint(avatarDescriptor, loc)) { return; }
-
-                LaunchFromNew(avatarDescriptor, loc);
+                // [custom] Upstream: TryLaunchFromExisting -> TryLaunchFromCheckpoint -> LaunchFromNew (created a new object without asking).
+                // Dialogs must not be shown in the middle of the hierarchy GUI, so the flow runs after this GUI pass.
+                EditorApplication.delayCall += () => LaunchFromHierarchyIcon(avatarDescriptor);
             }
             GUI.DrawTexture(selectionRect, icon, ScaleMode.ScaleToFit, alphaBlend: true);
         }
