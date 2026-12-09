@@ -1,3 +1,6 @@
+> **これは FaceEmo を私用に改修したフォーク（FaceEmo Custom）です。公式のパッケージではありません。**
+> 違いと使い方は [README_CUSTOM.md](README_CUSTOM.md) を見てください。本家は https://github.com/suzuryg/face-emo です。
+
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/suzuryg/face-emo?label=release)
 
 <img alt="Logo" src="docs/static/img/root_page/title.png">
