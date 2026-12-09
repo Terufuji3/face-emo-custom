@@ -1,0 +1,160 @@
+# [custom] Release and VPM listing of the fork (FaceEmo Custom).
+#
+# What it does
+#   1. Builds a zip of the package (the files under Ext/ are symlinks into git submodules, so they are copied as real files).
+#   2. Creates a GitHub Release whose tag is the version in package.json. An existing version is never overwritten or removed.
+#   3. Rebuilds the VPM listing (index.json) from all releases and publishes it with GitHub Pages.
+#
+# One-time setup in the repository settings
+#   - Settings > Actions > General: allow workflows (forks have them disabled at first).
+#   - Settings > Pages > Build and deployment > Source: "GitHub Actions".
+#
+# Listing URL to add to VCC: https://<owner>.github.io/<repository>/index.json
+
+name: Custom Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [custom]
+    paths:
+      - "Packages/jp.suzuryg.face-emo/**"
+      - ".github/workflows/custom-release.yml"
+
+env:
+  # Folder in this repository (kept as upstream's name so that upstream changes merge cleanly).
+  packageDir: "Packages/jp.suzuryg.face-emo"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "custom-release"
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Checkout submodules (over https)
+        run: |
+          # .gitmodules uses ssh URLs, which the runner cannot use.
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive --depth 1
+
+      - name: Read package.json
+        id: pkg
+        run: |
+          name=$(jq -r .name "$packageDir/package.json")
+          version=$(jq -r .version "$packageDir/package.json")
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "zip=$name-$version.zip" >> "$GITHUB_OUTPUT"
+          echo "Package: $name $version"
+
+      - name: Check whether this version is already released
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.pkg.outputs.version }}" >/dev/null 2>&1; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Version ${{ steps.pkg.outputs.version }} is already released. It is left untouched; only the listing is rebuilt. Bump the version in package.json to publish changes."
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build zip
+        if: steps.exists.outputs.released == 'false'
+        run: |
+          mkdir -p build/package
+          # -L: copy the targets of the symlinks under Ext/
+          cp -rL "$packageDir/." build/package/
+          # Fail if a symlink could not be resolved (submodule missing)
+          if [ -n "$(find build/package -type l)" ]; then echo "Unresolved symlinks remain"; exit 1; fi
+          test -f build/package/package.json
+          test -n "$(find build/package/Ext -name '*.cs' | head -1)"
+          (cd build/package && zip -q -r "../${{ steps.pkg.outputs.zip }}" .)
+          cp build/package/package.json build/package.json
+          ls -l build
+
+      - name: Create release
+        if: steps.exists.outputs.released == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.pkg.outputs.version }}" \
+            "build/${{ steps.pkg.outputs.zip }}" \
+            "build/package.json" \
+            --target "${{ github.sha }}" \
+            --title "${{ steps.pkg.outputs.name }} ${{ steps.pkg.outputs.version }}" \
+            --notes "Privately customised fork of FaceEmo. Not the official package."
+
+      - name: Build VPM listing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site work
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          repo="${GITHUB_REPOSITORY#*/}"
+          listing_url="https://${owner}.github.io/${repo}/index.json"
+          echo '{}' > work/versions.json
+
+          gh release list --limit 1000 --json tagName --jq '.[].tagName' > work/tags.txt
+          while read -r tag; do
+            [ -z "$tag" ] && continue
+            rm -rf work/dl && mkdir -p work/dl
+            # Only releases made by this workflow have both assets.
+            gh release download "$tag" --dir work/dl --pattern 'package.json' --pattern '*.zip' 2>/dev/null || continue
+            [ -f work/dl/package.json ] || continue
+            zip=$(ls work/dl/*.zip 2>/dev/null | head -1)
+            [ -n "$zip" ] || continue
+            pkg_name=$(jq -r .name work/dl/package.json)
+            [ "$pkg_name" = "${{ steps.pkg.outputs.name }}" ] || continue
+            sha=$(sha256sum "$zip" | cut -d' ' -f1)
+            url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$zip")"
+            jq --arg url "$url" --arg sha "$sha" '. + {url: $url, zipSHA256: $sha}' work/dl/package.json > work/entry.json
+            ver=$(jq -r .version work/entry.json)
+            jq --arg ver "$ver" --slurpfile e work/entry.json '. + {($ver): $e[0]}' work/versions.json > work/versions.tmp
+            mv work/versions.tmp work/versions.json
+          done < work/tags.txt
+
+          jq -n \
+            --arg name "FaceEmo Custom (${GITHUB_REPOSITORY_OWNER})" \
+            --arg id "jp.${owner}.face-emo-custom.listing" \
+            --arg url "$listing_url" \
+            --arg author "${GITHUB_REPOSITORY_OWNER}" \
+            --arg pkg "${{ steps.pkg.outputs.name }}" \
+            --slurpfile versions work/versions.json \
+            '{name: $name, id: $id, url: $url, author: $author, packages: {($pkg): {versions: $versions[0]}}}' > site/index.json
+
+          cat > site/index.html <<HTML
+          <!doctype html><meta charset="utf-8"><title>FaceEmo Custom</title>
+          <h1>FaceEmo Custom</h1>
+          <p>Privately customised fork of FaceEmo. Not the official package.</p>
+          <p>VPM listing: <code>${listing_url}</code></p>
+          <p><a href="vcc://vpm/addRepo?url=${listing_url}">Add to VCC</a></p>
+          HTML
+
+          echo "Versions in the listing:"; jq -r '.packages[].versions | keys[]' site/index.json
+          test "$(jq '.packages[].versions | length' site/index.json)" -gt 0
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
