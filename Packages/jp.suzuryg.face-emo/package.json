@@ -1,16 +1,14 @@
 {
-  "name": "jp.suzuryg.face-emo",
-  "displayName": "FaceEmo",
-  "version": "1.7.0",
+  "name": "jp.terufuji3.face-emo-custom",
+  "displayName": "FaceEmo Custom",
+  "version": "1.7.1001",
   "unity": "2022.3",
-  "description": "Face emote configuration tool for VRChat Avatars 3.0",
+  "description": "Privately customised fork of FaceEmo (face emote configuration tool for VRChat Avatars 3.0). Not the official package. Do not install together with jp.suzuryg.face-emo.",
   "author": {
-    "name": "suzuryg",
-    "email": "suzuryg@outlook.com",
-    "url": "https://suzuryg.github.io/face-emo/"
+    "name": "Terufuji3 (fork of FaceEmo by suzuryg)",
+    "url": "https://github.com/Terufuji3/face-emo-custom"
   },
-  "url": "https://suzuryg.github.io/face-emo/",
-  "repo": "https://suzuryg.github.io/vpm-repos/vpm.json",
-  "vpmDependencies": {
-  }
+  "url": "https://github.com/Terufuji3/face-emo-custom",
+  "repo": "https://terufuji3.github.io/face-emo-custom/index.json",
+  "vpmDependencies": {}
 }
