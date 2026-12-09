@@ -3,6 +3,7 @@ using Suzuryg.FaceEmo.Components.Settings;
 using Suzuryg.FaceEmo.Components.States;
 using Suzuryg.FaceEmo.Detail.AV3;
 using Suzuryg.FaceEmo.Detail.AV3.Importers;
+using Suzuryg.FaceEmo.Detail.Custom;
 using Suzuryg.FaceEmo.Detail.Drawing;
 using Suzuryg.FaceEmo.Detail.Localization;
 using Suzuryg.FaceEmo.Detail.View.Element;
@@ -28,10 +29,14 @@ namespace Suzuryg.FaceEmo.Detail.View
         private static readonly float ToggleWidth = 15;
 
         public IObservable<Unit> OnLaunchButtonClicked => _onLaunchButtonClicked.AsObservable();
+        // [custom] "Open with this avatar" button of the registered avatar list. Raised outside of the GUI pass.
+        public IObservable<VRCAvatarDescriptor> OnLaunchWithAvatarRequested => _onLaunchWithAvatarRequested.AsObservable();
         public IObservable<Locale> OnLocaleChanged => _onLocaleChanged.AsObservable();
         public IObservable<(IMenu menu, bool isModified)> OnMenuUpdated => _onMenuUpdated.AsObservable(); 
 
         private Subject<Unit> _onLaunchButtonClicked = new Subject<Unit>();
+        private Subject<VRCAvatarDescriptor> _onLaunchWithAvatarRequested = new Subject<VRCAvatarDescriptor>();
+        private RegisteredAvatarsDrawer _registeredAvatarsDrawer; // [custom]
         private Subject<Locale> _onLocaleChanged = new Subject<Locale>();
         private Subject<(IMenu menu, bool isModified)> _onMenuUpdated = new Subject<(IMenu menu, bool isModified)>();
 
@@ -79,6 +84,7 @@ namespace Suzuryg.FaceEmo.Detail.View
             _inspectorViewState = new SerializedObject(inspectorViewState);
             _av3Setting = new SerializedObject(av3Setting);
             _thumbnailSetting = new SerializedObject(thumbnailSetting);
+            _registeredAvatarsDrawer = new RegisteredAvatarsDrawer(av3Setting); // [custom]
 
             // Localization table changed event handler
             _localizationSetting.OnTableChanged.Synchronize().Subscribe(SetText).AddTo(_disposables);
@@ -233,21 +239,7 @@ namespace Suzuryg.FaceEmo.Detail.View
 
             Field_CheckVersion();
 
-            // Launch button
-            if (!hideLaunchButton)
-            {
-                var avatarDescriptor = _av3Setting.FindProperty(nameof(AV3Setting.TargetAvatar)).objectReferenceValue as VRCAvatarDescriptor;
-                var canLaunch = avatarDescriptor != null;
-                using (new EditorGUI.DisabledScope(!canLaunch))
-                {
-                    var buttonText = canLaunch ? _localizationTable.InspectorView_Launch : _localizationTable.InspectorView_TargetAvatarIsNotSpecified;
-                    if (GUILayout.Button(buttonText, _launchButtonStyle))
-                    {
-                        _onLaunchButtonClicked.OnNext(Unit.Default);
-                    }
-                }
-                EditorGUILayout.Space(10);
-            }
+            // [custom] The single launch button was removed. The editor is opened from each row of the registered avatar list.
 
             // Import buttons
             Field_ImportButtons();
@@ -258,8 +250,8 @@ namespace Suzuryg.FaceEmo.Detail.View
 
             EditorGUILayout.Space(10);
 
-            // Target avatar
-            Field_TargetAvatar();
+            // [custom] Registered avatars (replaces "Target avatar" and the sub avatar list)
+            Field_RegisteredAvatars(showOpenButtons: !hideLaunchButton);
 
             EditorGUILayout.Space(10);
 
@@ -628,6 +620,23 @@ namespace Suzuryg.FaceEmo.Detail.View
             }
         }
 
+        // [custom]
+        private void Field_RegisteredAvatars(bool showOpenButtons)
+        {
+            var showHints = EditorPrefs.HasKey(DetailConstants.KeyShowHints) ? EditorPrefs.GetBool(DetailConstants.KeyShowHints) : DetailConstants.DefaultShowHints;
+            _registeredAvatarsDrawer.OnGUI(showOpenButtons, showHints, avatar => _onLaunchWithAvatarRequested.OnNext(avatar));
+
+            for (int row = 0; row < AvatarRegistry.RowCount(_av3Setting.targetObject as AV3Setting); row++)
+            {
+                var avatar = AvatarRegistry.GetRow(_av3Setting.targetObject as AV3Setting, row);
+                if (avatar != null && avatar.gameObject.scene.name == null)
+                {
+                    var message = row == 0 ? _localizationTable.InspectorView_Message_TargetAvatarNotInScene : _localizationTable.InspectorView_Message_SubAvatarNotInScene;
+                    EditorGUILayout.LabelField($"{message} ({avatar.gameObject.name})", _warningLabelStyle);
+                }
+            }
+        }
+
         private void Field_Locale()
         {
             using (new EditorGUILayout.HorizontalScope())
@@ -645,32 +654,9 @@ namespace Suzuryg.FaceEmo.Detail.View
 
         private void Field_ApplyingToMultipleAvatars()
         {
-            // Sub avatars
             var showHints = EditorPrefs.HasKey(DetailConstants.KeyShowHints) ? EditorPrefs.GetBool(DetailConstants.KeyShowHints) : DetailConstants.DefaultShowHints;
-            if (showHints)
-            {
-                HelpBoxDrawer.InfoLayout(_localizationTable.InspectorView_Help_ApplyingToMultipleAvatars);
-            }
 
-            _subTargetAvatars.DoLayoutList();
-
-            var mainAvatar = _av3Setting?.FindProperty(nameof(AV3Setting.TargetAvatar)).objectReferenceValue as VRCAvatarDescriptor;
-            var subAvatars = _av3Setting?.FindProperty(nameof(AV3Setting.SubTargetAvatars));
-            for (int i = 0; i < subAvatars?.arraySize; i++)
-            {
-                var avatar = subAvatars?.GetArrayElementAtIndex(i)?.objectReferenceValue as VRCAvatarDescriptor;
-                if (avatar == null) { continue; }
-                if (mainAvatar != null && ReferenceEquals(mainAvatar, avatar))
-                {
-                    EditorGUILayout.LabelField($"{_localizationTable.InspectorView_Message_TargetAvatarIsInSubAvatars} ({avatar.gameObject.name})", _warningLabelStyle);
-                }
-                if (avatar.gameObject?.scene.name == null)
-                {
-                    EditorGUILayout.LabelField($"{_localizationTable.InspectorView_Message_SubAvatarNotInScene} ({avatar.gameObject.name})", _warningLabelStyle);
-                }
-            }
-
-            EditorGUILayout.Space(10);
+            // [custom] The sub avatar list moved to Field_RegisteredAvatars(). Only the menu prefab remains in this section.
 
             // Menu prefab
             if (showHints)
